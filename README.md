@@ -27,7 +27,7 @@ O objetivo do aplicativo é permitir que os principais recursos da LayLay possam
 O projeto faz parte do ecossistema LayLay:
 
 💻 **Versão Desktop:**
-https://github.com/pedrobarretto1/projeto-laylay
+https://github.com/JoaoGuiPS/projectLayLay
 
 📱 **Versão Mobile:**
 https://github.com/JoaoGuiPS/LayLay-Mobile
