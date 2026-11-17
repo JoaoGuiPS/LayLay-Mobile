@@ -1,903 +1,367 @@
-import React, { useState } from 'react';
 
+import React, { useState, useEffect, useRef } from 'react';
 import {
   View,
   Text,
-  StyleSheet,
   TextInput,
-  TouchableOpacity,
-  FlatList,
+  Pressable,
   Image,
+  FlatList,
+  StyleSheet,
   ActivityIndicator,
+  AppState,
 } from 'react-native';
-
-import { SafeAreaView } from 'react-native-safe-area-context';
-
-import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
-
 import YoutubePlayer from 'react-native-youtube-iframe';
 
-type MusicItem = {
+const YOUTUBE_API_KEY =
+  process.env.EXPO_PUBLIC_YOUTUBE_API_KEY || '';
+
+type Music = {
   id: string;
   title: string;
   channel: string;
-  thumbnail: string;
 };
 
 export default function MusicScreen() {
   const [search, setSearch] = useState('');
-  const [loading, setLoading] = useState(false);
-
-  const [results, setResults] = useState<MusicItem[]>([]);
-
-  const [currentMusic, setCurrentMusic] =
-    useState<MusicItem | null>(null);
-
+  const [results, setResults] = useState<Music[]>([]);
+  const [current, setCurrent] = useState<Music | null>(null);
   const [playing, setPlaying] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
+  const [queue, setQueue] = useState<Music[]>([]);
+  const [repeat, setRepeat] = useState(false);
+  const [shuffle, setShuffle] = useState(false);
 
-  /*
-   * TEMPORÁRIO PARA TESTE.
-   *
-   * Depois vamos mover isso para:
-   *
-   * services/youtubeService.ts
-   *
-   * e futuramente para o backend da LayLay.
-   */
-  const YOUTUBE_API_KEY =
-    'COLOQUE_SUA_CHAVE_AQUI';
+  const playerRef = useRef<any>(null);
 
+  // Pausar quando o aplicativo fica em segundo plano.
+  useEffect(() => {
+    const subscription = AppState.addEventListener(
+      'change',
+      state => {
+        if (state !== 'active') {
+          setPlaying(false);
+        }
+      }
+    );
+    return () => subscription.remove();
+  }, []);
+
+  // Extrair ID de um link do YouTube.
+  function getYoutubeId(url: string): string | null {
+    const match = url.match(
+      /(?:youtu\.be\/|youtube\.com\/watch\?v=|youtube\.com\/shorts\/)([\w-]{11})/
+    );
+    return match ? match[1] : null;
+  }
+
+  // Pesquisar música por nome ou abrir link.
   async function searchMusic() {
     const query = search.trim();
+    if (!query) return;
 
-    if (!query) {
-      return;
-    }
+    setLoading(true);
+    setError('');
 
     try {
-      setLoading(true);
+      const videoId = getYoutubeId(query);
 
-      const url =
-        'https://www.googleapis.com/youtube/v3/search' +
-        '?part=snippet' +
-        '&type=video' +
-        '&videoCategoryId=10' +
-        '&maxResults=10' +
-        `&q=${encodeURIComponent(query)}` +
-        `&key=${YOUTUBE_API_KEY}`;
-
-      const response = await fetch(url);
-
-      const data = await response.json();
-
-      if (!response.ok) {
-        console.log('Erro YouTube:', data);
+      if (videoId) {
+        const track = {
+          id: videoId,
+          title: 'Vídeo do YouTube',
+          channel: 'YouTube',
+        };
+        setResults([track]);
+        playMusic(track);
         return;
       }
 
-      const musics: MusicItem[] =
-        data.items.map((item: any) => ({
-          id: item.id.videoId,
+      if (!YOUTUBE_API_KEY) {
+        setError(
+          'Configure a chave do YouTube ou cole um link de vídeo.'
+        );
+        return;
+      }
 
-          title: decodeHtml(
-            item.snippet.title,
-          ),
+      const params = new URLSearchParams({
+        part: 'snippet',
+        type: 'video',
+        videoCategoryId: '10',
+        videoEmbeddable: 'true',
+        maxResults: '15',
+        q: query,
+        key: YOUTUBE_API_KEY,
+      });
 
-          channel: decodeHtml(
-            item.snippet.channelTitle,
-          ),
-
-          thumbnail:
-            item.snippet.thumbnails?.high?.url ||
-            item.snippet.thumbnails?.medium?.url ||
-            item.snippet.thumbnails?.default?.url,
-        }));
-
-      setResults(musics);
-    } catch (error) {
-      console.log(
-        'Erro ao pesquisar música:',
-        error,
+      const response = await fetch(
+        `https://www.googleapis.com/youtube/v3/search?${params}`
       );
+
+      if (!response.ok) {
+        throw new Error('Erro ao pesquisar no YouTube.');
+      }
+
+      const data = await response.json();
+
+      const tracks: Music[] = data.items.map(
+        (item: any) => ({
+          id: item.id.videoId,
+          title: item.snippet.title,
+          channel: item.snippet.channelTitle,
+        })
+      );
+
+      setResults(tracks);
+    } catch (err) {
+      setError('Não foi possível carregar as músicas.');
     } finally {
       setLoading(false);
     }
   }
 
-  function selectMusic(music: MusicItem) {
-    setCurrentMusic(music);
-
+  // Iniciar uma música.
+  function playMusic(track: Music) {
+    setCurrent(track);
     setPlaying(true);
   }
 
-  function playNext() {
-    if (!currentMusic || results.length === 0) {
-      return;
-    }
-
-    const index = results.findIndex(
-      music => music.id === currentMusic.id,
-    );
-
-    if (index === -1) {
-      return;
-    }
-
-    const nextIndex =
-      index + 1 >= results.length
-        ? 0
-        : index + 1;
-
-    setCurrentMusic(results[nextIndex]);
-    setPlaying(true);
+  // Adicionar música à fila.
+  function addToQueue(track: Music) {
+    setQueue(previous => [...previous, track]);
   }
 
-  function playPrevious() {
-    if (!currentMusic || results.length === 0) {
+  // Próxima música.
+  function nextMusic() {
+    if (queue.length === 0) {
+      setPlaying(false);
       return;
     }
 
-    const index = results.findIndex(
-      music => music.id === currentMusic.id,
+    const index = shuffle
+      ? Math.floor(Math.random() * queue.length)
+      : 0;
+
+    const next = queue[index];
+
+    setQueue(previous =>
+      previous.filter((_, i) => i !== index)
     );
 
-    if (index === -1) {
-      return;
+    playMusic(next);
+  }
+
+  // Quando o vídeo terminar.
+  function onVideoStateChange(state: string) {
+    if (state === 'ended') {
+      if (repeat && current) {
+        setPlaying(false);
+        setTimeout(() => setPlaying(true), 100);
+      } else {
+        nextMusic();
+      }
     }
-
-    const previousIndex =
-      index - 1 < 0
-        ? results.length - 1
-        : index - 1;
-
-    setCurrentMusic(
-      results[previousIndex],
-    );
-
-    setPlaying(true);
   }
 
   return (
-    <SafeAreaView
-      style={styles.container}
-      edges={['top', 'left', 'right']}
-    >
+    <View style={styles.container}>
+      <Text style={styles.heading}>🎵 Música</Text>
+      <Text style={styles.subtitle}>
+        Sua trilha sonora, do seu jeito.
+      </Text>
+
+      {/* Player */}
+      <View style={styles.player}>
+        {current ? (
+          <>
+            <YoutubePlayer
+              ref={playerRef}
+              height={200}
+              videoId={current.id}
+              play={playing}
+              onChangeState={onVideoStateChange}
+            />
+
+            <Text style={styles.trackTitle}>
+              {current.title}
+            </Text>
+            <Text style={styles.artist}>
+              {current.channel}
+            </Text>
+          </>
+        ) : (
+          <Text style={styles.empty}>
+            Nenhuma música reproduzindo.
+          </Text>
+        )}
+
+        <View style={styles.controls}>
+          <Pressable onPress={() => setShuffle(!shuffle)}>
+            <Text style={styles.control}>
+              {shuffle ? '🔀' : '↝'}
+            </Text>
+          </Pressable>
+
+          <Pressable
+            onPress={() => setPlaying(!playing)}
+            disabled={!current}
+          >
+            <Text style={styles.control}>
+              {playing ? '⏸' : '▶️'}
+            </Text>
+          </Pressable>
+
+          <Pressable onPress={nextMusic}>
+            <Text style={styles.control}>⏭</Text>
+          </Pressable>
+
+          <Pressable onPress={() => setRepeat(!repeat)}>
+            <Text style={styles.control}>
+              {repeat ? '🔂' : '🔁'}
+            </Text>
+          </Pressable>
+        </View>
+      </View>
+
+      {/* Pesquisa */}
+      <TextInput
+        style={styles.input}
+        placeholder="Buscar música ou colar link"
+        placeholderTextColor="#8490A0"
+        value={search}
+        onChangeText={setSearch}
+        onSubmitEditing={searchMusic}
+      />
+
+      <Pressable style={styles.button} onPress={searchMusic}>
+        <Text style={styles.buttonText}>Pesquisar</Text>
+      </Pressable>
+
+      {loading && <ActivityIndicator color="#BEA6EF" />}
+      {!!error && <Text style={styles.error}>{error}</Text>}
+
+      {/* Resultados */}
       <FlatList
         data={results}
         keyExtractor={item => item.id}
-        showsVerticalScrollIndicator={false}
-        contentContainerStyle={
-          styles.content
-        }
-
-        ListHeaderComponent={
-          <>
-            {/* CABEÇALHO */}
-
-            <View style={styles.header}>
-              <View>
-                <Text style={styles.title}>
-                  Música
-                </Text>
-
-                <Text style={styles.subtitle}>
-                  Sua música com a LayLay
-                </Text>
-              </View>
-
-              <TouchableOpacity
-                style={styles.historyButton}
-              >
-                <MaterialCommunityIcons
-                  name="history"
-                  size={24}
-                  color="#FFFFFF"
-                />
-              </TouchableOpacity>
-            </View>
-
-            {/* BUSCA */}
-
-            <View style={styles.searchContainer}>
-              <MaterialCommunityIcons
-                name="magnify"
-                size={24}
-                color="#88888F"
-              />
-
-              <TextInput
-                style={styles.searchInput}
-                value={search}
-                onChangeText={setSearch}
-                placeholder="Buscar música..."
-                placeholderTextColor="#74747B"
-                returnKeyType="search"
-                onSubmitEditing={
-                  searchMusic
-                }
-              />
-
-              {search.length > 0 && (
-                <TouchableOpacity
-                  onPress={() =>
-                    setSearch('')
-                  }
-                >
-                  <MaterialCommunityIcons
-                    name="close-circle"
-                    size={21}
-                    color="#77777F"
-                  />
-                </TouchableOpacity>
-              )}
-            </View>
-
-            <TouchableOpacity
-              style={styles.searchButton}
-              onPress={searchMusic}
-              disabled={loading}
-            >
-              {loading ? (
-                <ActivityIndicator
-                  color="#FFFFFF"
-                />
-              ) : (
-                <>
-                  <MaterialCommunityIcons
-                    name="youtube"
-                    size={24}
-                    color="#FFFFFF"
-                  />
-
-                  <Text
-                    style={
-                      styles.searchButtonText
-                    }
-                  >
-                    Pesquisar
-                  </Text>
-                </>
-              )}
-            </TouchableOpacity>
-
-            {/* PLAYER */}
-
-            <Text style={styles.sectionTitle}>
-              Tocando agora
-            </Text>
-
-            <View style={styles.playerCard}>
-              {currentMusic ? (
-                <>
-                  <View
-                    style={
-                      styles.youtubePlayerContainer
-                    }
-                  >
-                    <YoutubePlayer
-                      height={205}
-                      videoId={currentMusic.id}
-                      play={playing}
-                      onChangeState={state => {
-                        if (
-                          state === 'ended'
-                        ) {
-                          playNext();
-                        }
-
-                        if (
-                          state === 'paused'
-                        ) {
-                          setPlaying(false);
-                        }
-
-                        if (
-                          state === 'playing'
-                        ) {
-                          setPlaying(true);
-                        }
-                      }}
-                    />
-                  </View>
-
-                  <Text
-                    style={styles.musicTitle}
-                    numberOfLines={2}
-                  >
-                    {currentMusic.title}
-                  </Text>
-
-                  <Text
-                    style={styles.artist}
-                    numberOfLines={1}
-                  >
-                    {currentMusic.channel}
-                  </Text>
-                </>
-              ) : (
-                <>
-                  <View
-                    style={
-                      styles.emptyAlbum
-                    }
-                  >
-                    <MaterialCommunityIcons
-                      name="music-note"
-                      size={65}
-                      color="#E3364D"
-                    />
-                  </View>
-
-                  <Text
-                    style={styles.musicTitle}
-                  >
-                    Nenhuma música
-                  </Text>
-
-                  <Text
-                    style={styles.artist}
-                  >
-                    Pesquise uma música para começar
-                  </Text>
-                </>
-              )}
-
-              {/* CONTROLES */}
-
-              <View style={styles.controls}>
-                <ControlButton
-                  icon="shuffle-variant"
-                  secondary
-                />
-
-                <ControlButton
-                  icon="skip-previous"
-                  onPress={playPrevious}
-                />
-
-                <TouchableOpacity
-                  style={styles.playButton}
-                  onPress={() =>
-                    setPlaying(
-                      current => !current,
-                    )
-                  }
-                  disabled={!currentMusic}
-                >
-                  <MaterialCommunityIcons
-                    name={
-                      playing
-                        ? 'pause'
-                        : 'play'
-                    }
-                    size={38}
-                    color="#FFFFFF"
-                  />
-                </TouchableOpacity>
-
-                <ControlButton
-                  icon="skip-next"
-                  onPress={playNext}
-                />
-
-                <ControlButton
-                  icon="repeat"
-                  secondary
-                />
-              </View>
-            </View>
-
-            {/* FONTES */}
-
-            <Text style={styles.sectionTitle}>
-              Fontes
-            </Text>
-
-            <View style={styles.sources}>
-              <SourceButton
-                icon="youtube"
-                title="YouTube"
-                active
-              />
-
-              <SourceButton
-                icon="cellphone-music"
-                title="Celular"
-              />
-
-              <SourceButton
-                icon="monitor-speaker"
-                title="PC"
-              />
-            </View>
-
-            {results.length > 0 && (
-              <Text
-                style={styles.sectionTitle}
-              >
-                Resultados
-              </Text>
-            )}
-          </>
-        }
-
         renderItem={({ item }) => (
-          <TouchableOpacity
-            style={[
-              styles.musicResult,
-
-              currentMusic?.id === item.id &&
-                styles.musicResultActive,
-            ]}
-            onPress={() =>
-              selectMusic(item)
-            }
-          >
-            <Image
-              source={{
-                uri: item.thumbnail,
-              }}
-              style={styles.thumbnail}
-            />
-
-            <View
+          <View style={styles.result}>
+            <Pressable
               style={styles.resultInfo}
+              onPress={() => playMusic(item)}
             >
-              <Text
-                style={
-                  styles.resultTitle
-                }
-                numberOfLines={2}
-              >
-                {item.title}
-              </Text>
-
-              <Text
-                style={
-                  styles.resultChannel
-                }
-                numberOfLines={1}
-              >
-                {item.channel}
-              </Text>
-            </View>
-
-            <TouchableOpacity
-              style={
-                styles.resultPlayButton
-              }
-              onPress={() =>
-                selectMusic(item)
-              }
-            >
-              <MaterialCommunityIcons
-                name={
-                  currentMusic?.id ===
-                    item.id && playing
-                    ? 'pause'
-                    : 'play'
-                }
-                size={24}
-                color="#FFFFFF"
+              <Image
+                source={{
+                  uri: `https://img.youtube.com/vi/${item.id}/mqdefault.jpg`,
+                }}
+                style={styles.thumbnail}
               />
-            </TouchableOpacity>
-          </TouchableOpacity>
+
+              <View style={{ flex: 1 }}>
+                <Text style={styles.trackTitle} numberOfLines={2}>
+                  {item.title}
+                </Text>
+                <Text style={styles.artist}>
+                  {item.channel}
+                </Text>
+              </View>
+            </Pressable>
+
+            <Pressable onPress={() => addToQueue(item)}>
+              <Text style={styles.control}>＋</Text>
+            </Pressable>
+          </View>
         )}
       />
-    </SafeAreaView>
+    </View>
   );
 }
-
-/* -----------------------
-   COMPONENTES
------------------------ */
-
-function ControlButton({
-  icon,
-  secondary = false,
-  onPress,
-}: {
-  icon: any;
-  secondary?: boolean;
-  onPress?: () => void;
-}) {
-  return (
-    <TouchableOpacity
-      style={styles.controlButton}
-      onPress={onPress}
-    >
-      <MaterialCommunityIcons
-        name={icon}
-        size={secondary ? 23 : 33}
-        color={
-          secondary
-            ? '#88888F'
-            : '#FFFFFF'
-        }
-      />
-    </TouchableOpacity>
-  );
-}
-
-function SourceButton({
-  icon,
-  title,
-  active = false,
-}: {
-  icon: any;
-  title: string;
-  active?: boolean;
-}) {
-  return (
-    <TouchableOpacity
-      style={[
-        styles.sourceButton,
-
-        active &&
-          styles.sourceButtonActive,
-      ]}
-    >
-      <View
-        style={[
-          styles.sourceIcon,
-
-          active &&
-            styles.sourceIconActive,
-        ]}
-      >
-        <MaterialCommunityIcons
-          name={icon}
-          size={27}
-          color={
-            active
-              ? '#FFFFFF'
-              : '#AAAAAF'
-          }
-        />
-      </View>
-
-      <Text
-        style={[
-          styles.sourceText,
-
-          active &&
-            styles.sourceTextActive,
-        ]}
-      >
-        {title}
-      </Text>
-    </TouchableOpacity>
-  );
-}
-
-/* Corrige alguns caracteres HTML
-   que podem vir dos títulos do YouTube. */
-function decodeHtml(text: string) {
-  return text
-    .replace(/&amp;/g, '&')
-    .replace(/&quot;/g, '"')
-    .replace(/&#39;/g, "'")
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>');
-}
-
-/* -----------------------
-   ESTILOS
------------------------ */
 
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-
-    backgroundColor: '#09090B',
+    backgroundColor: '#10151C',
+    padding: 20,
   },
-
-  content: {
-    paddingHorizontal: 20,
-
-    paddingBottom: 35,
-  },
-
-  header: {
-    marginTop: 10,
-
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-
-  title: {
-    color: '#FFFFFF',
-
-    fontSize: 30,
+  heading: {
+    color: '#E6EBF2',
+    fontSize: 28,
     fontWeight: 'bold',
   },
-
   subtitle: {
-    color: '#85858D',
-
-    fontSize: 13,
-
-    marginTop: 4,
+    color: '#A7B2C1',
+    marginBottom: 18,
   },
-
-  historyButton: {
-    width: 46,
-    height: 46,
-
-    borderRadius: 15,
-
-    alignItems: 'center',
-    justifyContent: 'center',
-
-    backgroundColor: '#17171B',
-
-    borderWidth: 1,
-    borderColor: '#29292E',
-  },
-
-  searchContainer: {
-    height: 54,
-
-    marginTop: 24,
-
-    paddingHorizontal: 15,
-
-    flexDirection: 'row',
-    alignItems: 'center',
-
+  player: {
+    backgroundColor: '#171E27',
+    padding: 14,
     borderRadius: 18,
-
-    backgroundColor: '#17171B',
-
-    borderWidth: 1,
-    borderColor: '#2A2A2F',
+    marginBottom: 16,
   },
-
-  searchInput: {
-    flex: 1,
-
-    marginHorizontal: 10,
-
-    color: '#FFFFFF',
-
-    fontSize: 15,
+  empty: {
+    color: '#A7B2C1',
+    textAlign: 'center',
+    padding: 40,
   },
-
-  searchButton: {
-    height: 48,
-
-    marginTop: 10,
-
-    borderRadius: 16,
-
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-
-    backgroundColor: '#C92E43',
-
-    gap: 8,
-  },
-
-  searchButtonText: {
-    color: '#FFFFFF',
-
+  trackTitle: {
+    color: '#E6EBF2',
+    fontWeight: 'bold',
     fontSize: 14,
-    fontWeight: '600',
+    marginTop: 6,
   },
-
-  sectionTitle: {
-    color: '#FFFFFF',
-
-    fontSize: 18,
-    fontWeight: '600',
-
-    marginTop: 27,
-    marginBottom: 12,
-  },
-
-  playerCard: {
-    padding: 16,
-
-    borderRadius: 24,
-
-    backgroundColor: '#141417',
-
-    borderWidth: 1,
-    borderColor: '#32191E',
-  },
-
-  youtubePlayerContainer: {
-    overflow: 'hidden',
-
-    borderRadius: 18,
-
-    backgroundColor: '#000000',
-  },
-
-  emptyAlbum: {
-    height: 200,
-
-    borderRadius: 18,
-
-    alignItems: 'center',
-    justifyContent: 'center',
-
-    backgroundColor: '#231317',
-  },
-
-  musicTitle: {
-    color: '#FFFFFF',
-
-    fontSize: 18,
-    fontWeight: '700',
-
-    marginTop: 17,
-
-    textAlign: 'center',
-  },
-
   artist: {
-    color: '#85858D',
-
-    fontSize: 13,
-
-    marginTop: 5,
-
-    textAlign: 'center',
-  },
-
-  controls: {
-    marginTop: 22,
-
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-  },
-
-  controlButton: {
-    width: 44,
-    height: 44,
-
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-
-  playButton: {
-    width: 68,
-    height: 68,
-
-    borderRadius: 34,
-
-    alignItems: 'center',
-    justifyContent: 'center',
-
-    backgroundColor: '#D32F46',
-  },
-
-  sources: {
-    flexDirection: 'row',
-
-    gap: 10,
-  },
-
-  sourceButton: {
-    flex: 1,
-
-    paddingVertical: 15,
-
-    alignItems: 'center',
-
-    borderRadius: 18,
-
-    backgroundColor: '#151518',
-
-    borderWidth: 1,
-    borderColor: '#27272C',
-  },
-
-  sourceButtonActive: {
-    borderColor: '#8F2636',
-
-    backgroundColor: '#1D1215',
-  },
-
-  sourceIcon: {
-    width: 46,
-    height: 46,
-
-    borderRadius: 14,
-
-    alignItems: 'center',
-    justifyContent: 'center',
-
-    backgroundColor: '#242429',
-  },
-
-  sourceIconActive: {
-    backgroundColor: '#B82B40',
-  },
-
-  sourceText: {
-    color: '#88888F',
-
+    color: '#A7B2C1',
     fontSize: 12,
-    fontWeight: '600',
-
-    marginTop: 9,
   },
-
-  sourceTextActive: {
-    color: '#FFFFFF',
+  controls: {
+    flexDirection: 'row',
+    justifyContent: 'space-around',
+    marginTop: 15,
   },
-
-  musicResult: {
-    minHeight: 76,
-
-    padding: 10,
-
-    marginBottom: 9,
-
+  control: {
+    color: '#BEA6EF',
+    fontSize: 25,
+  },
+  input: {
+    backgroundColor: '#171E27',
+    color: '#E6EBF2',
+    borderRadius: 12,
+    padding: 14,
+  },
+  button: {
+    backgroundColor: '#BEA6EF',
+    padding: 12,
+    borderRadius: 12,
+    marginTop: 10,
+    marginBottom: 15,
+    alignItems: 'center',
+  },
+  buttonText: {
+    color: '#10151C',
+    fontWeight: 'bold',
+  },
+  error: {
+    color: '#FF9090',
+    marginBottom: 10,
+  },
+  result: {
+    backgroundColor: '#171E27',
+    padding: 8,
+    marginBottom: 8,
+    borderRadius: 12,
     flexDirection: 'row',
     alignItems: 'center',
-
-    borderRadius: 17,
-
-    backgroundColor: '#151518',
-
-    borderWidth: 1,
-    borderColor: '#25252A',
   },
-
-  musicResultActive: {
-    backgroundColor: '#1E1215',
-
-    borderColor: '#70242F',
-  },
-
-  thumbnail: {
-    width: 60,
-    height: 60,
-
-    borderRadius: 12,
-
-    backgroundColor: '#222227',
-  },
-
   resultInfo: {
     flex: 1,
-
-    marginLeft: 12,
-    marginRight: 8,
-  },
-
-  resultTitle: {
-    color: '#FFFFFF',
-
-    fontSize: 14,
-    fontWeight: '600',
-
-    lineHeight: 18,
-  },
-
-  resultChannel: {
-    color: '#77777F',
-
-    fontSize: 12,
-
-    marginTop: 5,
-  },
-
-  resultPlayButton: {
-    width: 42,
-    height: 42,
-
-    borderRadius: 21,
-
+    flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
-
-    backgroundColor: '#A9293B',
+    gap: 10,
+  },
+  thumbnail: {
+    width: 60,
+    height: 48,
+    borderRadius: 8,
   },
 });
