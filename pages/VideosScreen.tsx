@@ -1,308 +1,75 @@
-import React, { useState } from 'react';
-
-import {
-  View,
-  Text,
-  StyleSheet,
-  TouchableOpacity,
-  ScrollView,
-  TextInput,
-} from 'react-native';
-
-import { SafeAreaView } from 'react-native-safe-area-context';
-
-export default function VideosScreen() {
-  const [search, setSearch] = useState('');
-
-  return (
-    <SafeAreaView
-      style={styles.container}
-      edges={['top', 'left', 'right']}
-    >
-      <ScrollView
-        contentContainerStyle={styles.content}
-        showsVerticalScrollIndicator={false}
-      >
-        <Text style={styles.title}>
-          Vídeos
-        </Text>
-
-        <Text style={styles.subtitle}>
-          Assista onde quiser
-        </Text>
-
-        <View style={styles.searchBox}>
-          <Text style={styles.searchIcon}>
-            🔎
-          </Text>
-
-          <TextInput
-            style={styles.searchInput}
-            value={search}
-            onChangeText={setSearch}
-            placeholder="Pesquisar vídeos..."
-            placeholderTextColor="#73737A"
-          />
-        </View>
-
-        <Text style={styles.sectionTitle}>
-          Assistir de
-        </Text>
-
-        <VideoSource
-          icon="▶"
-          title="YouTube"
-          description="Pesquisar vídeos online"
-        />
-
-        <VideoSource
-          icon="▣"
-          title="Meu celular"
-          description="Vídeos da sua galeria"
-        />
-
-        <VideoSource
-          icon="PC"
-          title="Meu computador"
-          description="Vídeos disponíveis no PC"
-        />
-
-        <Text style={styles.sectionTitle}>
-          Continuar assistindo
-        </Text>
-
-        <View style={styles.emptyCard}>
-          <View style={styles.emptyIconContainer}>
-            <Text style={styles.emptyIcon}>
-              ▶
-            </Text>
-          </View>
-
-          <Text style={styles.emptyTitle}>
-            Nenhum vídeo recente
-          </Text>
-
-          <Text style={styles.emptyDescription}>
-            Os vídeos que você assistir aparecerão aqui.
-          </Text>
-        </View>
-      </ScrollView>
-    </SafeAreaView>
-  );
+import React,{useEffect,useRef,useState} from 'react';
+import {AppState,ActivityIndicator,Image,Platform,Pressable,ScrollView,StyleSheet,Text,TextInput,View,useWindowDimensions} from 'react-native';
+import {SafeAreaView} from 'react-native-safe-area-context';
+import {useIsFocused} from '@react-navigation/native';
+import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
+import YoutubePlayer,{YoutubeIframeRef} from 'react-native-youtube-iframe';
+import {VideoView,useVideoPlayer,VideoSource} from 'expo-video';
+import * as DocumentPicker from 'expo-document-picker';
+import {PageHeading} from '../components/Brand';
+import {colors} from '../theme/tokens';
+import {useAuth} from '../auth/AuthProvider';
+import {usePreferences} from '../settings/PreferencesProvider';
+import {decodeYoutubeTitle,getYoutubeId,normalizeTrack,Track} from '../music/library';
+import {DesktopVideo,resumeAt,VideoEntry} from '../video/model';
+import {useVideoHistory} from '../video/useVideoHistory';
+import {desktopVideoSource,listDesktopVideos,secureDesktopOrigin} from '../services/videoService';
+const rawApiKey=process.env.EXPO_PUBLIC_YOUTUBE_API_KEY?.trim() || '';
+const apiKey=rawApiKey && rawApiKey !== 'COLOQUE_SUA_CHAVE_AQUI' ? rawApiKey : '';
+type Playing={kind:'youtube';track:Track;start:number}|{kind:'native';title:string;source:VideoSource};
+type Icon=React.ComponentProps<typeof MaterialCommunityIcons>['name'];
+function Action({icon,label,onPress,disabled=false}:{icon:Icon;label:string;onPress:()=>void;disabled?:boolean}){return <Pressable accessibilityRole="button" accessibilityLabel={label} disabled={disabled} onPress={onPress} style={[s.action,disabled&&{opacity:.45}]}><MaterialCommunityIcons name={icon} size={20} color={colors.accent}/><Text style={s.actionText}>{label}</Text></Pressable>;}
+function NativePlayer({source,active,onError}:{source:VideoSource;active:boolean;onError:()=>void}){
+  const player=useVideoPlayer(source,p=>{p.loop=false;});
+  const onErrorRef=useRef(onError);
+  onErrorRef.current=onError;
+  useEffect(()=>{if(active)player.play();else player.pause();},[active,player]);
+  useEffect(()=>{const sub=player.addListener('statusChange',e=>{if(e.status==='error')onErrorRef.current();});return()=>sub.remove();},[player]);
+  return <VideoView player={player} style={{width:'100%',aspectRatio:16/9}} nativeControls contentFit="contain"/>;
 }
-
-function VideoSource({
-  icon,
-  title,
-  description,
-}: {
-  icon: string;
-  title: string;
-  description: string;
-}) {
-  return (
-    <TouchableOpacity style={styles.sourceCard}>
-      <View style={styles.sourceIcon}>
-        <Text style={styles.sourceEmoji}>
-          {icon}
-        </Text>
-      </View>
-
-      <View style={styles.sourceInfo}>
-        <Text style={styles.sourceTitle}>
-          {title}
-        </Text>
-
-        <Text style={styles.sourceDescription}>
-          {description}
-        </Text>
-      </View>
-
-      <Text style={styles.arrow}>
-        ›
-      </Text>
-    </TouchableOpacity>
-  );
+export default function VideosScreen(){
+  const {user}=useAuth();const {preferences}=usePreferences();const history=useVideoHistory();const focused=useIsFocused();const {width}=useWindowDimensions();
+  const [active,setActive]=useState(AppState.currentState==='active');const [playing,setPlaying]=useState<Playing|null>(null);const [serial,setSerial]=useState(0);const [play,setPlay]=useState(false);
+  const [term,setTerm]=useState('');const [results,setResults]=useState<Track[]>([]);const [catalog,setCatalog]=useState<DesktopVideo[]>([]);const [source,setSource]=useState<'youtube'|'desktop'>('youtube');
+  const [busy,setBusy]=useState(false);const [error,setError]=useState('');const [playerError,setPlayerError]=useState('');
+  const youtube=useRef<YoutubeIframeRef>(null);const request=useRef(0);const playback=useRef(0);const currentHistory=useRef(history);currentHistory.current=history;
+  const current=useRef<Playing|null>(null);current.current=playing;
+  const position=useRef({position:0,duration:0,completed:false});const lastSaved=useRef('');const started=useRef(false);
+  const playerWidth=Math.max(200,width-42);const playerHeight=Math.round(playerWidth*9/16);
+  function flush(completed=false){const p=current.current;if(p?.kind!=='youtube'||!started.current)return;const data=position.current;const entry:VideoEntry={...p.track,position:data.position,duration:data.duration,completed:completed||data.completed,updatedAt:Date.now()};const signature=`${entry.id}:${Math.floor(entry.position)}:${entry.completed}`;if(signature===lastSaved.current)return;if(currentHistory.current.ready){lastSaved.current=signature;currentHistory.current.save(entry);}}
+  async function sample(ticket:number){const player=youtube.current;if(!player||ticket!==playback.current||!started.current)return;try{const [p,d]=await Promise.all([player.getCurrentTime(),player.getDuration()]);if(ticket!==playback.current||!Number.isFinite(p)||!Number.isFinite(d))return;if(position.current.completed)return;position.current={position:p,duration:d,completed:false};flush();}catch{/* player not ready */}}
+  useEffect(()=>{const sub=AppState.addEventListener('change',state=>setActive(state==='active'));return()=>sub.remove();},[]);
+  useEffect(()=>{if(!focused||!active){flush();setPlay(false);}},[focused,active]);
+  useEffect(()=>{if(playing?.kind!=='youtube'||!play||!focused||!active)return;const ticket=playback.current;const timer=setInterval(()=>{void sample(ticket);},12000);return()=>clearInterval(timer);},[serial,play,focused,active]);
+  useEffect(()=>()=>{request.current++;playback.current++;flush();},[]);
+  function start(next:Playing){flush();playback.current++;position.current={position:next.kind==='youtube'?next.start:0,duration:0,completed:false};lastSaved.current='';started.current=false;current.current=next;setPlaying(next);setSerial(playback.current);setPlayerError('');setPlay(true);}
+  function stop(){flush();playback.current++;current.current=null;setPlaying(null);setPlay(false);}
+  function openYoutube(track:Track,startAt=0){start({kind:'youtube',track,start:startAt});}
+  function choose(next:'youtube'|'desktop'){request.current++;setBusy(false);setError('');setSource(next);}
+  async function search(){const q=term.trim();if(!q)return;const ticket=++request.current;setError('');setResults([]);setBusy(false);const id=getYoutubeId(q);if(id){let title='Vídeo do YouTube',channel='YouTube';try{const res=await fetch(`https://www.youtube.com/oembed?url=${encodeURIComponent('https://www.youtube.com/watch?v='+id)}&format=json`);if(res.ok){const data=await res.json();title=String(data.title||title).slice(0,180);channel=String(data.author_name||channel).slice(0,100);}}catch{/* Metadados opcionais */}if(ticket!==request.current)return;openYoutube({id,title,channel});return;}
+    if(!apiKey){setError('Configure a chave do YouTube ou cole um link para assistir.');return;}setBusy(true);
+    try{const params=new URLSearchParams({part:'snippet',type:'video',videoEmbeddable:'true',maxResults:'15',q,key:apiKey});const response=await fetch(`https://www.googleapis.com/youtube/v3/search?${params.toString()}`);const data=await response.json();if(!response.ok)throw new Error(response.status===403?'Verifique a chave, as restrições e a cota do YouTube.':'Não foi possível pesquisar vídeos.');if(ticket!==request.current)return;const list:Track[]=(Array.isArray(data.items)?data.items:[]).map((x:any)=>normalizeTrack({id:x?.id?.videoId,title:decodeYoutubeTitle(String(x?.snippet?.title||'')),channel:decodeYoutubeTitle(String(x?.snippet?.channelTitle||''))})).filter((x:Track|null):x is Track=>!!x);setResults(list);if(!list.length)setError('Nenhum vídeo encontrado.');}catch(e){if(ticket===request.current)setError(e instanceof Error?e.message:'Falha na pesquisa.');}finally{if(ticket===request.current)setBusy(false);}}
+  async function pick(){const ticket=++request.current;setError('');try{const result=await DocumentPicker.getDocumentAsync({type:'video/*',multiple:false,copyToCacheDirectory:true});if(ticket===request.current&&!result.canceled&&result.assets[0]){const file=result.assets[0];start({kind:'native',title:file.name,source:{uri:file.uri}});}}catch{if(ticket===request.current)setError('Não foi possível abrir o arquivo.');}}
+  async function loadDesktop(){choose('desktop');setCatalog([]);const ticket=++request.current;setBusy(true);try{secureDesktopOrigin(preferences.desktopUrl);if(!user)throw new Error('Entre na sua conta para acessar o computador.');const token=await user.getIdToken();const list=await listDesktopVideos(preferences.desktopUrl,token);if(ticket===request.current){setCatalog(list);if(!list.length)setError('Nenhum vídeo disponível no computador.');}}catch(e){if(ticket===request.current)setError(e instanceof Error?e.message:'Não foi possível conectar ao desktop.');}finally{if(ticket===request.current)setBusy(false);}}
+  async function openDesktop(video:DesktopVideo){setError('');try{if(Platform.OS==='web')throw new Error('O streaming autenticado está preparado para Android e iOS, não para o navegador.');if(!user)throw new Error('Entre na sua conta.');const ticket=request.current;const token=await user.getIdToken();if(ticket!==request.current)return;start({kind:'native',title:video.title,source:desktopVideoSource(preferences.desktopUrl,video.id,token)});}catch(e){setError(e instanceof Error?e.message:'Não foi possível abrir o vídeo.');}}
+  const allowed=focused&&active&&play;
+  return <SafeAreaView style={s.container} edges={['top','left','right']}><View style={s.body}>
+    <PageHeading title="Vídeos" subtitle="Seus conteúdos, em qualquer tela."/>
+    <View style={s.player}>
+      {playing?<><View style={s.frame}>{playing.kind==='youtube'?<YoutubePlayer key={serial} ref={youtube} height={playerHeight} width={playerWidth} videoId={playing.track.id} play={allowed} initialPlayerParams={{start:Math.floor(playing.start)}} onChangeState={(state:string)=>{if(serial!==playback.current)return;if(state==='playing'){started.current=true;position.current.completed=false;setPlay(focused&&active);flush();}else if(state==='paused'){setPlay(false);void sample(serial);}else if(state==='ended'){position.current.completed=true;if(position.current.duration)position.current.position=position.current.duration;flush(true);setPlay(false);}}} onError={()=>{if(serial===playback.current){setPlayerError('Este vídeo não está disponível no player incorporado.');setPlay(false);}}}/>:<NativePlayer key={serial} source={playing.source} active={allowed} onError={()=>{setPlayerError('Não foi possível reproduzir este arquivo ou fluxo.');setPlay(false);}}/>}</View>
+      <View style={s.row}><View style={{flex:1}}><Text style={s.title} numberOfLines={2}>{playing.kind==='youtube'?playing.track.title:playing.title}</Text><Text style={s.muted}>{playing.kind==='youtube'?playing.track.channel:'Player de arquivo / desktop'}</Text></View><Action icon="close" label="Fechar" onPress={stop}/></View>
+      {playing.kind==='youtube'&&<Action icon={play?'pause':'play'} label={play?'Pausar':'Reproduzir'} onPress={()=>{if(play)void sample(serial);setPlay(!play);}}/>}</>:<View style={s.empty}><MaterialCommunityIcons name="play-box-outline" size={42} color={colors.accent}/><Text style={s.title}>Seu espaço de vídeo</Text><Text style={s.muted}>Escolha uma fonte para começar.</Text></View>}
+      {!!playerError&&<Text style={s.error}>{playerError}</Text>}
+    </View>
+    <ScrollView contentContainerStyle={{paddingBottom:28,gap:12}} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+      <View style={s.row}><Action icon="youtube" label="YouTube" onPress={()=>choose('youtube')}/><Action icon="cellphone" label="Celular" onPress={()=>{choose('youtube');void pick();}}/><Action icon="monitor" label="PC" onPress={()=>void loadDesktop()}/></View>
+      {source==='youtube'?<><View style={s.search}><TextInput style={s.input} value={term} onChangeText={setTerm} placeholder="Buscar ou colar link do YouTube" placeholderTextColor={colors.dim} returnKeyType="search" onSubmitEditing={()=>void search()}/><Pressable accessibilityLabel="Pesquisar" onPress={()=>void search()}><MaterialCommunityIcons name="magnify" color={colors.accent} size={25}/></Pressable></View>{results.map(t=><Pressable key={t.id} style={s.card} onPress={()=>openYoutube(t)}><Image source={{uri:`https://i.ytimg.com/vi/${t.id}/mqdefault.jpg`}} style={s.thumb}/><View style={{flex:1}}><Text style={s.title} numberOfLines={2}>{t.title}</Text><Text style={s.muted}>{t.channel}</Text></View><MaterialCommunityIcons name="play" color={colors.accent} size={23}/></Pressable>)}</>:<><Text style={s.section}>Biblioteca do computador</Text><Text style={s.muted}>{preferences.desktopUrl||'Endereço não configurado'}</Text><Action icon="refresh" label="Atualizar catálogo" onPress={()=>void loadDesktop()}/>{catalog.map(v=><Pressable key={v.id} style={s.card} onPress={()=>void openDesktop(v)}><MaterialCommunityIcons name="movie-outline" size={30} color={colors.accent}/><Text style={[s.title,{flex:1}]}>{v.title}</Text><MaterialCommunityIcons name="play" color={colors.accent} size={23}/></Pressable>)}</>}
+      {busy&&<ActivityIndicator color={colors.accent}/>} {!!error&&<Text style={s.error}>{error}</Text>}
+      <Text style={s.section}>Continuar assistindo</Text><Text style={s.muted}>{history.cloud?'Histórico YouTube da sua conta':'Histórico YouTube neste aparelho'} · arquivos locais e PC não são sincronizados.</Text>
+      {!!history.error&&<Text style={s.error}>{history.error}</Text>}{!history.ready&&!history.error&&<ActivityIndicator color={colors.accent}/>}
+      {history.ready&&!history.entries.length&&<View style={s.empty}><MaterialCommunityIcons name="history" color={colors.accent} size={30}/><Text style={s.muted}>Nenhum vídeo recente.</Text></View>}
+      {history.entries.map(v=><View key={v.id} style={s.card}><Pressable style={[s.row,{flex:1}]} onPress={()=>openYoutube(v,resumeAt(v))}><Image source={{uri:`https://i.ytimg.com/vi/${v.id}/mqdefault.jpg`}} style={s.thumb}/><View style={{flex:1}}><Text style={s.title} numberOfLines={2}>{v.title}</Text><Text style={s.muted}>{v.completed?'Assistido · reproduzir novamente':`Retomar em ${Math.floor(v.position/60)}:${String(Math.floor(v.position%60)).padStart(2,'0')}`}</Text><View style={s.progress}><View style={[s.fill,{width:`${v.duration?Math.min(100,v.position/v.duration*100):0}%`}]}/></View></View></Pressable><Pressable accessibilityLabel="Remover do histórico" onPress={()=>{if(playing?.kind==='youtube'&&playing.track.id===v.id)stop();history.remove(v.id);}}><MaterialCommunityIcons name="close-circle-outline" size={23} color={colors.dim}/></Pressable></View>)}
+    </ScrollView>
+  </View></SafeAreaView>;
 }
-
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: '#09090B',
-  },
-
-  content: {
-    paddingHorizontal: 20,
-    paddingBottom: 35,
-  },
-
-  title: {
-    color: '#FFFFFF',
-
-    fontSize: 28,
-    fontWeight: 'bold',
-
-    marginTop: 10,
-  },
-
-  subtitle: {
-    color: '#85858D',
-
-    marginTop: 5,
-  },
-
-  searchBox: {
-    height: 52,
-
-    marginTop: 22,
-
-    flexDirection: 'row',
-    alignItems: 'center',
-
-    paddingHorizontal: 15,
-
-    borderRadius: 17,
-
-    backgroundColor: '#18181D',
-
-    borderWidth: 1,
-    borderColor: '#29292F',
-  },
-
-  searchIcon: {
-    fontSize: 17,
-
-    marginRight: 9,
-  },
-
-  searchInput: {
-    flex: 1,
-
-    color: '#FFFFFF',
-
-    fontSize: 15,
-  },
-
-  sectionTitle: {
-    color: '#FFFFFF',
-
-    fontSize: 18,
-    fontWeight: '600',
-
-    marginTop: 26,
-    marginBottom: 12,
-  },
-
-  sourceCard: {
-    padding: 15,
-
-    marginBottom: 10,
-
-    flexDirection: 'row',
-    alignItems: 'center',
-
-    borderRadius: 18,
-
-    backgroundColor: '#151518',
-
-    borderWidth: 1,
-    borderColor: '#26262B',
-  },
-
-  sourceIcon: {
-    width: 55,
-    height: 55,
-
-    alignItems: 'center',
-    justifyContent: 'center',
-
-    borderRadius: 16,
-
-    backgroundColor: '#29171B',
-  },
-
-  sourceEmoji: {
-    color: '#EF4057',
-
-    fontSize: 18,
-    fontWeight: 'bold',
-  },
-
-  sourceInfo: {
-    flex: 1,
-
-    marginLeft: 14,
-  },
-
-  sourceTitle: {
-    color: '#FFFFFF',
-
-    fontSize: 16,
-    fontWeight: '600',
-  },
-
-  sourceDescription: {
-    color: '#77777F',
-
-    fontSize: 12,
-
-    marginTop: 4,
-  },
-
-  arrow: {
-    color: '#A5A5AB',
-
-    fontSize: 30,
-  },
-
-  emptyCard: {
-    paddingVertical: 42,
-    paddingHorizontal: 20,
-
-    alignItems: 'center',
-
-    borderRadius: 20,
-
-    backgroundColor: '#121215',
-
-    borderWidth: 1,
-    borderColor: '#28282D',
-  },
-
-  emptyIconContainer: {
-    width: 65,
-    height: 65,
-
-    borderRadius: 33,
-
-    alignItems: 'center',
-    justifyContent: 'center',
-
-    backgroundColor: '#29171B',
-  },
-
-  emptyIcon: {
-    color: '#EF4057',
-
-    fontSize: 29,
-  },
-
-  emptyTitle: {
-    color: '#D4D4D8',
-
-    fontSize: 15,
-    fontWeight: '600',
-
-    marginTop: 14,
-  },
-
-  emptyDescription: {
-    color: '#707078',
-
-    fontSize: 12,
-
-    textAlign: 'center',
-
-    marginTop: 5,
-  },
-});
+const s=StyleSheet.create({container:{flex:1,backgroundColor:colors.background},body:{flex:1,paddingHorizontal:20,gap:12},player:{backgroundColor:colors.surface,borderWidth:1,borderColor:colors.border,borderRadius:18,overflow:'hidden',paddingBottom:8,gap:8},frame:{backgroundColor:colors.black,alignItems:'center',overflow:'hidden'},empty:{padding:22,alignItems:'center',gap:7,backgroundColor:colors.surface,borderRadius:15},row:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap:8,paddingHorizontal:8},title:{color:colors.text,fontSize:14,fontWeight:'600'},muted:{color:colors.muted,fontSize:12,lineHeight:18},section:{color:colors.text,fontSize:18,fontWeight:'600',marginTop:8},action:{flexDirection:'row',alignItems:'center',justifyContent:'center',gap:5,padding:9,borderRadius:12,backgroundColor:colors.accentSoft},actionText:{color:colors.accent,fontSize:12,fontWeight:'600'},search:{flexDirection:'row',alignItems:'center',gap:8,backgroundColor:colors.elevated,borderWidth:1,borderColor:colors.border,borderRadius:14,paddingHorizontal:12},input:{flex:1,color:colors.text,paddingVertical:12,fontSize:14},card:{flexDirection:'row',alignItems:'center',gap:10,padding:10,backgroundColor:colors.surface,borderWidth:1,borderColor:colors.border,borderRadius:14},thumb:{width:88,height:50,borderRadius:7,backgroundColor:colors.elevated},error:{color:colors.error,fontSize:12,paddingHorizontal:8},progress:{height:3,backgroundColor:colors.border,borderRadius:4,marginTop:5,overflow:'hidden'},fill:{height:3,backgroundColor:colors.accent}});

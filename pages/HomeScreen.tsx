@@ -1,3 +1,5 @@
+import { PageHeading } from '../components/Brand';
+import { colors } from '../theme/tokens';
 import React, {
   useEffect,
   useMemo,
@@ -16,6 +18,8 @@ import {
   Alert,
   ActivityIndicator,
   Pressable,
+  KeyboardAvoidingView,
+  Platform,
 } from 'react-native';
 
 import {
@@ -723,44 +727,11 @@ export default function HomeScreen() {
         {/* CABEÇALHO             */}
         {/* ===================== */}
 
-        <View style={styles.header}>
-
-          <View>
-
-            <Text style={styles.title}>
-              Minha Casa
-            </Text>
-
-            <Text
-              style={styles.subtitle}
-            >
-              Controle sua casa com a LayLay
-            </Text>
-
-          </View>
-
-
-          <TouchableOpacity
-            style={
-              styles.addTopButton
-            }
-            onPress={() =>
-              setAddModalVisible(
-                true,
-              )
-            }
-          >
-
-            <MaterialCommunityIcons
-              name="plus"
-              size={27}
-              color="#FFFFFF"
-            />
-
+        <PageHeading title="Minha casa" subtitle="Dispositivos e automação residencial." action={
+          <TouchableOpacity style={styles.addTopButton} onPress={() => setAddModalVisible(true)} accessibilityLabel="Adicionar dispositivo" accessibilityRole="button">
+            <MaterialCommunityIcons name="plus" size={27} color={colors.accentInk}/>
           </TouchableOpacity>
-
-        </View>
-
+        }/>
 
         {/* ===================== */}
         {/* GATEWAY               */}
@@ -831,7 +802,7 @@ export default function HomeScreen() {
 
               <ActivityIndicator
                 size="small"
-                color="#EF4057"
+                color={colors.accent}
               />
 
             ) : (
@@ -839,7 +810,7 @@ export default function HomeScreen() {
               <MaterialCommunityIcons
                 name="refresh"
                 size={25}
-                color="#EF4057"
+                color={colors.accent}
               />
 
             )}
@@ -901,7 +872,7 @@ export default function HomeScreen() {
           >
 
             <ActivityIndicator
-              color="#EF4057"
+              color={colors.accent}
               size="large"
             />
 
@@ -940,7 +911,7 @@ export default function HomeScreen() {
               <MaterialCommunityIcons
                 name="home-plus-outline"
                 size={42}
-                color="#EF4057"
+                color={colors.accent}
               />
 
             </View>
@@ -979,7 +950,7 @@ export default function HomeScreen() {
               <MaterialCommunityIcons
                 name="plus"
                 size={21}
-                color="#FFFFFF"
+                color={colors.accentInk}
               />
 
 
@@ -1083,6 +1054,11 @@ export default function HomeScreen() {
         }
       >
 
+        <KeyboardAvoidingView
+          style={{ flex: 1 }}
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        >
+
         <Pressable
           style={
             styles.modalOverlay
@@ -1145,7 +1121,7 @@ export default function HomeScreen() {
                 <MaterialCommunityIcons
                   name="close"
                   size={23}
-                  color="#FFFFFF"
+                  color={colors.text}
                 />
 
               </TouchableOpacity>
@@ -1168,7 +1144,7 @@ export default function HomeScreen() {
               value={name}
               onChangeText={setName}
               placeholder="Ex: Ventilador"
-              placeholderTextColor="#66666E"
+              placeholderTextColor={colors.dim}
             />
 
 
@@ -1187,7 +1163,7 @@ export default function HomeScreen() {
               value={room}
               onChangeText={setRoom}
               placeholder="Ex: Quarto"
-              placeholderTextColor="#66666E"
+              placeholderTextColor={colors.dim}
             />
 
 
@@ -1246,8 +1222,8 @@ export default function HomeScreen() {
                         size={25}
                         color={
                           selected
-                            ? '#FFFFFF'
-                            : '#8A8A91'
+                            ? colors.text
+                            : colors.dim
                         }
                       />
 
@@ -1293,7 +1269,7 @@ export default function HomeScreen() {
                 setGatewayId
               }
               placeholder="Opcional por enquanto"
-              placeholderTextColor="#66666E"
+              placeholderTextColor={colors.dim}
               autoCapitalize="none"
             />
 
@@ -1323,7 +1299,7 @@ export default function HomeScreen() {
               <MaterialCommunityIcons
                 name="plus"
                 size={22}
-                color="#FFFFFF"
+                color={colors.accentInk}
               />
 
 
@@ -1340,6 +1316,8 @@ export default function HomeScreen() {
           </Pressable>
 
         </Pressable>
+
+        </KeyboardAvoidingView>
 
       </Modal>
 
@@ -1402,8 +1380,8 @@ function DeviceCard({
           size={28}
           color={
             device.enabled
-              ? '#FFFFFF'
-              : '#8B8B92'
+              ? colors.accentInk
+              : colors.dim
           }
         />
 
@@ -1479,7 +1457,7 @@ function DeviceCard({
 
           <ActivityIndicator
             size="small"
-            color="#EF4057"
+            color={colors.accent}
           />
 
         </View>
@@ -1498,13 +1476,13 @@ function DeviceCard({
               )
           }
           trackColor={{
-            false: '#35353A',
-            true: '#8F2333',
+            false: colors.elevated,
+            true: colors.accentBorder,
           }}
           thumbColor={
             device.enabled
-              ? '#EF4057'
-              : '#AAAAAF'
+              ? colors.accent
+              : colors.muted
           }
         />
 
@@ -1540,7 +1518,7 @@ function SummaryCard({
       <MaterialCommunityIcons
         name={icon}
         size={22}
-        color="#EF4057"
+        color={colors.accent}
       />
 
 
@@ -1575,7 +1553,7 @@ const styles =
 
     container: {
       flex: 1,
-      backgroundColor: '#09090B',
+      backgroundColor: colors.background,
     },
 
 
@@ -1598,16 +1576,16 @@ const styles =
 
 
     title: {
-      color: '#FFFFFF',
+      color: colors.text,
 
       fontSize: 28,
 
-      fontWeight: 'bold',
+      fontWeight: '600',
     },
 
 
     subtitle: {
-      color: '#85858D',
+      color: colors.dim,
 
       marginTop: 5,
     },
@@ -1622,7 +1600,7 @@ const styles =
       alignItems: 'center',
       justifyContent: 'center',
 
-      backgroundColor: '#C92E43',
+      backgroundColor: colors.accent,
     },
 
 
@@ -1640,20 +1618,20 @@ const styles =
 
       borderRadius: 19,
 
-      backgroundColor: '#151518',
+      backgroundColor: colors.surface,
 
       borderWidth: 1,
 
-      borderColor: '#32191E',
+      borderColor: colors.accentBorder,
     },
 
 
     gatewayTitle: {
-      color: '#FFFFFF',
+      color: colors.text,
 
       fontSize: 17,
 
-      fontWeight: 'bold',
+      fontWeight: '600',
     },
 
 
@@ -1687,12 +1665,12 @@ const styles =
 
 
     onlineDot: {
-      backgroundColor: '#3DDC84',
+      backgroundColor: colors.green,
     },
 
 
     offlineDot: {
-      backgroundColor: '#65656D',
+      backgroundColor: colors.dim,
     },
 
 
@@ -1702,12 +1680,12 @@ const styles =
 
 
     onlineText: {
-      color: '#3DDC84',
+      color: colors.green,
     },
 
 
     offlineText: {
-      color: '#77777F',
+      color: colors.dim,
     },
 
 
@@ -1721,7 +1699,7 @@ const styles =
 
       justifyContent: 'center',
 
-      backgroundColor: '#29171B',
+      backgroundColor: colors.accentSoft,
     },
 
 
@@ -1743,27 +1721,27 @@ const styles =
 
       borderRadius: 16,
 
-      backgroundColor: '#151518',
+      backgroundColor: colors.surface,
 
       borderWidth: 1,
 
-      borderColor: '#25252A',
+      borderColor: colors.elevated,
     },
 
 
     summaryValue: {
-      color: '#FFFFFF',
+      color: colors.text,
 
       fontSize: 19,
 
-      fontWeight: 'bold',
+      fontWeight: '600',
 
       marginTop: 5,
     },
 
 
     summaryLabel: {
-      color: '#77777F',
+      color: colors.dim,
 
       fontSize: 10,
 
@@ -1783,7 +1761,7 @@ const styles =
 
 
     sectionTitle: {
-      color: '#FFFFFF',
+      color: colors.text,
 
       fontSize: 18,
 
@@ -1802,13 +1780,13 @@ const styles =
 
       overflow: 'hidden',
 
-      backgroundColor: '#29171B',
+      backgroundColor: colors.accentSoft,
 
-      color: '#EF4057',
+      color: colors.accent,
 
       fontSize: 11,
 
-      fontWeight: 'bold',
+      fontWeight: '600',
     },
 
 
@@ -1823,18 +1801,18 @@ const styles =
 
       borderRadius: 17,
 
-      backgroundColor: '#151518',
+      backgroundColor: colors.surface,
 
       borderWidth: 1,
 
-      borderColor: '#26262B',
+      borderColor: colors.border,
     },
 
 
     deviceCardActive: {
-      borderColor: '#63232D',
+      borderColor: colors.accentBorder,
 
-      backgroundColor: '#181315',
+      backgroundColor: colors.accentSoft,
     },
 
 
@@ -1848,12 +1826,12 @@ const styles =
 
       justifyContent: 'center',
 
-      backgroundColor: '#25252A',
+      backgroundColor: colors.elevated,
     },
 
 
     deviceIconActive: {
-      backgroundColor: '#8C2635',
+      backgroundColor: colors.accent,
     },
 
 
@@ -1865,7 +1843,7 @@ const styles =
 
 
     deviceName: {
-      color: '#FFFFFF',
+      color: colors.text,
 
       fontSize: 15,
 
@@ -1902,7 +1880,7 @@ const styles =
 
 
     loadingText: {
-      color: '#77777F',
+      color: colors.dim,
 
       marginTop: 12,
     },
@@ -1917,11 +1895,11 @@ const styles =
 
       borderRadius: 22,
 
-      backgroundColor: '#141417',
+      backgroundColor: colors.surface,
 
       borderWidth: 1,
 
-      borderColor: '#29292E',
+      borderColor: colors.border,
     },
 
 
@@ -1935,12 +1913,12 @@ const styles =
 
       justifyContent: 'center',
 
-      backgroundColor: '#29171B',
+      backgroundColor: colors.accentSoft,
     },
 
 
     emptyTitle: {
-      color: '#FFFFFF',
+      color: colors.text,
 
       fontSize: 17,
 
@@ -1951,7 +1929,7 @@ const styles =
 
 
     emptyText: {
-      color: '#77777F',
+      color: colors.dim,
 
       fontSize: 12,
 
@@ -1978,12 +1956,12 @@ const styles =
 
       gap: 7,
 
-      backgroundColor: '#C92E43',
+      backgroundColor: colors.accent,
     },
 
 
     emptyButtonText: {
-      color: '#FFFFFF',
+      color: colors.accentInk,
 
       fontSize: 13,
 
@@ -2012,7 +1990,7 @@ const styles =
 
       borderTopRightRadius: 28,
 
-      backgroundColor: '#111114',
+      backgroundColor: colors.background,
     },
 
 
@@ -2025,7 +2003,7 @@ const styles =
 
       borderRadius: 2,
 
-      backgroundColor: '#3D3D43',
+      backgroundColor: colors.elevated,
 
       marginBottom: 17,
     },
@@ -2044,16 +2022,16 @@ const styles =
 
 
     modalTitle: {
-      color: '#FFFFFF',
+      color: colors.text,
 
       fontSize: 21,
 
-      fontWeight: 'bold',
+      fontWeight: '600',
     },
 
 
     modalSubtitle: {
-      color: '#77777F',
+      color: colors.dim,
 
       fontSize: 12,
 
@@ -2072,12 +2050,12 @@ const styles =
 
       justifyContent: 'center',
 
-      backgroundColor: '#222227',
+      backgroundColor: colors.elevated,
     },
 
 
     inputLabel: {
-      color: '#B6B6BC',
+      color: colors.muted,
 
       fontSize: 12,
 
@@ -2096,13 +2074,13 @@ const styles =
 
       borderRadius: 15,
 
-      color: '#FFFFFF',
+      color: colors.text,
 
-      backgroundColor: '#19191D',
+      backgroundColor: colors.elevated,
 
       borderWidth: 1,
 
-      borderColor: '#29292F',
+      borderColor: colors.border,
     },
 
 
@@ -2122,23 +2100,23 @@ const styles =
 
       borderRadius: 15,
 
-      backgroundColor: '#19191D',
+      backgroundColor: colors.elevated,
 
       borderWidth: 1,
 
-      borderColor: '#29292F',
+      borderColor: colors.border,
     },
 
 
     typeButtonActive: {
-      backgroundColor: '#2A1519',
+      backgroundColor: colors.accentSoft,
 
-      borderColor: '#A52B3D',
+      borderColor: colors.accentBorder,
     },
 
 
     typeText: {
-      color: '#77777F',
+      color: colors.dim,
 
       fontSize: 10,
 
@@ -2149,12 +2127,12 @@ const styles =
 
 
     typeTextActive: {
-      color: '#FFFFFF',
+      color: colors.text,
     },
 
 
     gatewayHint: {
-      color: '#686870',
+      color: colors.dim,
 
       fontSize: 10,
 
@@ -2179,12 +2157,12 @@ const styles =
 
       gap: 8,
 
-      backgroundColor: '#C92E43',
+      backgroundColor: colors.accent,
     },
 
 
     saveButtonText: {
-      color: '#FFFFFF',
+      color: colors.accentInk,
 
       fontSize: 14,
 

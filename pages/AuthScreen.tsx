@@ -1,0 +1,27 @@
+import React,{useState} from 'react';
+import {ActivityIndicator,KeyboardAvoidingView,Platform,Pressable,ScrollView,StyleSheet,Text,TextInput,View} from 'react-native';
+import {SafeAreaView} from 'react-native-safe-area-context';
+import {Mascot,Eyebrow} from '../components/Brand';
+import {colors} from '../theme/tokens';
+import {authError,useAuth} from '../auth/AuthProvider';
+type Mode='login'|'register'|'reset';
+export default function AuthScreen(){
+  const a=useAuth();const [mode,setMode]=useState<Mode>('login');const [name,setName]=useState('');const [email,setEmail]=useState('');const [password,setPassword]=useState('');const [busy,setBusy]=useState(false);const [error,setError]=useState('');const [notice,setNotice]=useState('');const [show,setShow]=useState(false);
+  function change(m:Mode){setMode(m);setError('');setNotice('');setPassword('');}
+  async function submit(){if(busy||!a.configured)return;setError('');setNotice('');if(!email.trim()||!email.includes('@')){setError('Informe seu e-mail.');return;}if(mode==='register'&&(!name.trim()||password.length<6)){setError('Informe seu nome e uma senha de pelo menos 6 caracteres.');return;}if(mode==='login'&&!password){setError('Informe sua senha.');return;}setBusy(true);try{if(mode==='register')await a.register(name,email,password);else if(mode==='login')await a.login(email,password);else{await a.resetPassword(email);setNotice('Se existir uma conta para esse e-mail, você receberá as instruções de recuperação.');}}catch(e){setError(authError(e));}finally{setBusy(false);}}
+  return <SafeAreaView style={s.root}><KeyboardAvoidingView style={{flex:1}} behavior={Platform.OS==='ios'?'padding':undefined}><ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={s.body}>
+    <View style={s.hero}><Mascot size={120}/><Eyebrow>LAYLAY / MOBILE</Eyebrow><Text style={s.title}>{mode==='register'?'Crie sua conta':mode==='reset'?'Recupere sua senha':'Bem-vindo à Laylay'}</Text><Text style={s.sub}>Sua companheira digital. Suas conversas, em um só lugar.</Text></View>
+    <View style={s.card}>
+      {!a.configured&&<Text style={s.warning}>Firebase ainda não configurado. Use o modo demonstração até o responsável conectar o projeto.</Text>}
+      {mode==='register'&&<><Text style={s.label}>Nome</Text><TextInput style={s.input} value={name} onChangeText={setName} placeholder="Seu nome" placeholderTextColor={colors.dim} maxLength={40} autoComplete="name" editable={!busy}/></>}
+      <Text style={s.label}>E-mail</Text><TextInput style={s.input} value={email} onChangeText={setEmail} placeholder="voce@email.com" placeholderTextColor={colors.dim} keyboardType="email-address" autoCapitalize="none" autoCorrect={false} autoComplete="email" editable={!busy}/>
+      {mode!=='reset'&&<><Text style={s.label}>Senha</Text><TextInput style={s.input} value={password} onChangeText={setPassword} placeholder="Sua senha" placeholderTextColor={colors.dim} secureTextEntry={!show} autoCapitalize="none" autoComplete={mode==='register'?'new-password':'current-password'} editable={!busy}/><Pressable onPress={()=>setShow(!show)}><Text style={s.link}>{show?'Ocultar senha':'Mostrar senha'}</Text></Pressable></>}
+      {!!error&&<Text accessibilityLiveRegion="polite" style={s.warning}>{error}</Text>}{!!notice&&<Text style={s.sub}>{notice}</Text>}
+      <Pressable accessibilityRole="button" disabled={busy||!a.configured} onPress={submit} style={[s.primary,(busy||!a.configured)&&{opacity:.45}]}>{busy?<ActivityIndicator color={colors.accentInk}/>:<Text style={s.primaryText}>{mode==='register'?'Criar conta':mode==='reset'?'Enviar recuperação':'Entrar'}</Text>}</Pressable>
+      {mode==='login'?<><Pressable disabled={busy} onPress={()=>change('reset')}><Text style={s.link}>Esqueci minha senha</Text></Pressable><Pressable disabled={busy} onPress={()=>change('register')}><Text style={s.link}>Ainda não tenho conta</Text></Pressable></>:<Pressable disabled={busy} onPress={()=>change('login')}><Text style={s.link}>Voltar para entrar</Text></Pressable>}
+    </View>
+    {!a.configured&&<Pressable style={s.guest} onPress={a.enterGuest}><Text style={s.link}>Continuar no modo demonstração</Text></Pressable>}
+    <Text style={s.foot}>O histórico da conta usa Firebase. A inteligência do desktop será integrada depois.</Text>
+  </ScrollView></KeyboardAvoidingView></SafeAreaView>;
+}
+const s=StyleSheet.create({root:{flex:1,backgroundColor:colors.background},body:{flexGrow:1,justifyContent:'center',padding:24,gap:18},hero:{alignItems:'center',gap:8},title:{color:colors.text,fontSize:28,fontWeight:'700',textAlign:'center'},sub:{color:colors.muted,fontSize:14,lineHeight:21,textAlign:'center'},card:{padding:20,backgroundColor:colors.surface,borderColor:colors.accentBorder,borderWidth:1,borderRadius:20,gap:10},label:{color:colors.text,fontSize:13,fontWeight:'600'},input:{color:colors.text,backgroundColor:colors.background,borderColor:colors.border,borderWidth:1,borderRadius:12,padding:13,fontSize:16},link:{color:colors.accent,textAlign:'center',paddingVertical:5,fontWeight:'600'},warning:{color:colors.warning,fontSize:13,lineHeight:19},primary:{backgroundColor:colors.accent,borderRadius:12,padding:14,alignItems:'center',marginTop:8},primaryText:{color:colors.accentInk,fontWeight:'700',fontSize:16},guest:{borderColor:colors.border,borderWidth:1,borderRadius:12,padding:10},foot:{color:colors.dim,fontSize:12,textAlign:'center',lineHeight:18}});
